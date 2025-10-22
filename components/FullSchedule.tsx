@@ -1,7 +1,7 @@
 import React, { useRef, useState, useEffect } from 'react';
 import type { Round } from '../types';
 
-// This is to inform TypeScript about the global variables from the CDN scripts
+// This is to inform TypeScript about the global variables that will be loaded
 declare global {
     interface Window {
         html2canvas: any;
@@ -29,39 +29,70 @@ const ExportIcon = () => (
 
 const FullSchedule: React.FC<FullScheduleProps> = ({ fullSchedule, currentDay }) => {
   const scheduleContainerRef = useRef<HTMLDivElement>(null);
-  const [librariesLoaded, setLibrariesLoaded] = useState(false);
+  const [libsState, setLibsState] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle');
 
   useEffect(() => {
-    // Check if libraries are already available
+    // Don't load libraries if there's no schedule to export
+    if (libsState !== 'idle' || fullSchedule.length === 0) return;
+
     if (window.html2canvas && window.jspdf) {
-        setLibrariesLoaded(true);
+        setLibsState('ready');
         return;
     }
 
-    // If not, set an interval to check for them
-    const intervalId = setInterval(() => {
-        if (window.html2canvas && window.jspdf) {
-            setLibrariesLoaded(true);
-            clearInterval(intervalId);
-        }
-    }, 500);
+    setLibsState('loading');
 
-    // Cleanup interval on component unmount
-    return () => clearInterval(intervalId);
-  }, []);
+    const loadScript = (src: string): Promise<void> => {
+        return new Promise((resolve, reject) => {
+            if (document.querySelector(`script[src="${src}"]`)) {
+                resolve();
+                return;
+            }
+            const script = document.createElement('script');
+            script.src = src;
+            script.async = true;
+            script.onload = () => resolve();
+            script.onerror = (err) => reject(new Error(`Failed to load script: ${src}\n${err}`));
+            document.body.appendChild(script);
+        });
+    };
+
+    Promise.all([
+        loadScript('https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js'),
+        loadScript('https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js')
+    ]).then(() => {
+        // Poll to ensure libraries have attached to the window object
+        let checks = 0;
+        const interval = setInterval(() => {
+            checks++;
+            if (window.html2canvas && window.jspdf) {
+                setLibsState('ready');
+                clearInterval(interval);
+            } else if (checks > 10) { // Give up after 2 seconds
+                console.error("PDF libraries loaded but not initialized on window object.");
+                setLibsState('error');
+                clearInterval(interval);
+            }
+        }, 200);
+    }).catch(error => {
+        console.error(error);
+        setLibsState('error');
+    });
+
+  }, [libsState, fullSchedule.length]);
 
 
   const handleExportPdf = () => {
+    if (libsState !== 'ready' || !scheduleContainerRef.current) {
+        console.error("Export function called but libraries are not ready.");
+        return;
+    }
     const { jsPDF } = window.jspdf;
     const input = scheduleContainerRef.current;
-    if (!input) return;
 
     window.html2canvas(input, { 
       scale: 2,
-      backgroundColor: '#1e293b',
-      // Key fix: use the element's scrollHeight to capture the full content
-      height: input.scrollHeight,
-      windowHeight: input.scrollHeight,
+      backgroundColor: '#1e293b', // bg-slate-800
     }).then((canvas: HTMLCanvasElement) => {
         const imgData = canvas.toDataURL('image/png');
         const pdf = new jsPDF({
@@ -74,6 +105,18 @@ const FullSchedule: React.FC<FullScheduleProps> = ({ fullSchedule, currentDay })
     });
   };
 
+  const getButtonState = () => {
+    switch(libsState) {
+        case 'loading':
+        case 'idle':
+            return { text: 'Loading...', disabled: true };
+        case 'error':
+            return { text: 'Export Failed', disabled: true };
+        case 'ready':
+            return { text: 'Export PDF', disabled: false };
+    }
+  };
+
   if (fullSchedule.length === 0) {
     return (
         <div className="bg-slate-800 rounded-lg p-6 shadow-lg">
@@ -82,6 +125,8 @@ const FullSchedule: React.FC<FullScheduleProps> = ({ fullSchedule, currentDay })
         </div>
     );
   }
+  
+  const buttonState = getButtonState();
 
   return (
     <div className="bg-slate-800 rounded-lg p-6 shadow-lg">
@@ -89,15 +134,16 @@ const FullSchedule: React.FC<FullScheduleProps> = ({ fullSchedule, currentDay })
         <h2 className="text-2xl font-bold text-sky-400 flex items-center"><ListIcon />Full Tournament Schedule</h2>
         <button
             onClick={handleExportPdf}
-            disabled={!librariesLoaded}
+            disabled={buttonState.disabled}
             className="bg-indigo-600 text-white font-bold py-2 px-3 rounded-lg hover:bg-indigo-500 transition-all duration-300 flex items-center text-sm disabled:bg-slate-700 disabled:text-slate-500 disabled:cursor-not-allowed"
         >
             <ExportIcon />
-            {librariesLoaded ? 'Export PDF' : 'Loading...'}
+            {buttonState.text}
         </button>
       </div>
-      <div ref={scheduleContainerRef} className="max-h-[26rem] overflow-y-auto pr-2">
-        <div className="space-y-4 p-1">
+       {libsState === 'error' && <p className="text-xs text-red-400 text-right -mt-2 mb-2">Could not load PDF libraries. Please refresh.</p>}
+      <div className="max-h-[26rem] overflow-y-auto pr-2">
+        <div ref={scheduleContainerRef} className="space-y-4 p-1">
             {fullSchedule.map((round, index) => (
                 <div key={index} className={`p-3 rounded-lg transition-all border ${currentDay === index + 1 ? 'border-sky-500 bg-sky-900/40' : 'border-transparent bg-slate-700/50'}`}>
                 <h3 className={`font-bold text-lg mb-2 ${currentDay === index + 1 ? 'text-sky-300' : 'text-slate-300'}`}>Day {index + 1}</h3>
