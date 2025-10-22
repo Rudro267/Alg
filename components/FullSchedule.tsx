@@ -1,4 +1,4 @@
-import React, { useRef } from 'react';
+import React, { useRef, useState, useEffect } from 'react';
 import type { Round } from '../types';
 
 // This is to inform TypeScript about the global variables from the CDN scripts
@@ -28,18 +28,40 @@ const ExportIcon = () => (
 
 
 const FullSchedule: React.FC<FullScheduleProps> = ({ fullSchedule, currentDay }) => {
-  const scheduleListRef = useRef<HTMLDivElement>(null);
+  const scheduleContainerRef = useRef<HTMLDivElement>(null);
+  const [librariesLoaded, setLibrariesLoaded] = useState(false);
+
+  useEffect(() => {
+    // Check if libraries are already available
+    if (window.html2canvas && window.jspdf) {
+        setLibrariesLoaded(true);
+        return;
+    }
+
+    // If not, set an interval to check for them
+    const intervalId = setInterval(() => {
+        if (window.html2canvas && window.jspdf) {
+            setLibrariesLoaded(true);
+            clearInterval(intervalId);
+        }
+    }, 500);
+
+    // Cleanup interval on component unmount
+    return () => clearInterval(intervalId);
+  }, []);
+
 
   const handleExportPdf = () => {
     const { jsPDF } = window.jspdf;
-    const input = scheduleListRef.current;
+    const input = scheduleContainerRef.current;
     if (!input) return;
 
     window.html2canvas(input, { 
       scale: 2,
       backgroundColor: '#1e293b',
+      // Key fix: use the element's scrollHeight to capture the full content
+      height: input.scrollHeight,
       windowHeight: input.scrollHeight,
-      scrollY: -window.scrollY
     }).then((canvas: HTMLCanvasElement) => {
         const imgData = canvas.toDataURL('image/png');
         const pdf = new jsPDF({
@@ -67,14 +89,15 @@ const FullSchedule: React.FC<FullScheduleProps> = ({ fullSchedule, currentDay })
         <h2 className="text-2xl font-bold text-sky-400 flex items-center"><ListIcon />Full Tournament Schedule</h2>
         <button
             onClick={handleExportPdf}
-            className="bg-indigo-600 text-white font-bold py-2 px-3 rounded-lg hover:bg-indigo-500 transition-all duration-300 flex items-center text-sm"
+            disabled={!librariesLoaded}
+            className="bg-indigo-600 text-white font-bold py-2 px-3 rounded-lg hover:bg-indigo-500 transition-all duration-300 flex items-center text-sm disabled:bg-slate-700 disabled:text-slate-500 disabled:cursor-not-allowed"
         >
             <ExportIcon />
-            Export PDF
+            {librariesLoaded ? 'Export PDF' : 'Loading...'}
         </button>
       </div>
-      <div className="max-h-[26rem] overflow-y-auto pr-2">
-        <div ref={scheduleListRef} className="space-y-4 p-1">
+      <div ref={scheduleContainerRef} className="max-h-[26rem] overflow-y-auto pr-2">
+        <div className="space-y-4 p-1">
             {fullSchedule.map((round, index) => (
                 <div key={index} className={`p-3 rounded-lg transition-all border ${currentDay === index + 1 ? 'border-sky-500 bg-sky-900/40' : 'border-transparent bg-slate-700/50'}`}>
                 <h3 className={`font-bold text-lg mb-2 ${currentDay === index + 1 ? 'text-sky-300' : 'text-slate-300'}`}>Day {index + 1}</h3>
