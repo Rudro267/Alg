@@ -1,0 +1,5 @@
+{
+  "name": "Chess Tournament Organizer",
+  "description": "An application to manage a 7-player chess tournament with daily match generation, a dynamic point table, and an AI-generated Rust algorithm for scheduling.",
+  "requestFramePermissions": []
+}
